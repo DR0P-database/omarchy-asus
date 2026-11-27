@@ -344,14 +344,6 @@ Panel {
     readonly property bool showBatteryLimit: setting("showBatteryLimit", true) === true
     readonly property bool autoRefreshRate: setting("autoRefreshRate", true) === true
     property bool autoRefreshPending: true
-    readonly property var powerDevice: UPower.displayDevice
-    readonly property bool onBattery: {
-        if (UPower.onBattery) return true
-        if (!powerDevice || !powerDevice.isPresent) return false
-        return powerDevice.state === UPowerDeviceState.Discharging
-            || (UPowerDeviceState.PendingDischarge !== undefined && powerDevice.state === UPowerDeviceState.PendingDischarge)
-    }
-    onOnBatteryChanged: root.triggerAutoRefreshRate()
     readonly property int refreshInterval: Math.max(5, Math.min(60, Number(setting("refreshIntervalSec", 10)) || 10)) * 1000
 
     function refresh() {
@@ -369,7 +361,7 @@ Panel {
     }
 
     function setBoost(on) { if (!boost.available || !boost.helper || boostActionProc.running) return; boostError = ""; boost = { available: true, enabled: on, helper: true }; boostActionProc.command = Model.boostCommand(on); boostActionProc.running = true }
-    function setProfile(p) { if (!p || actionProc.running) return; actionProc.command = Model.profileCommand(p, root.onBattery); actionProc.running = true }
+    function setProfile(p) { if (!p || actionProc.running) return; actionProc.command = Model.profileCommand(p, UPower.onBattery); actionProc.running = true }
     function cycleProfile(d) { profileIndex = Model.selectProfileIndex(profileIndex, d, profiles); setProfile(profiles[profileIndex]) }
 
     function applyEffect() {
@@ -507,7 +499,7 @@ Panel {
         root.autoRefreshPending = false
         var m = root.monitor
         if (!m || String(m.name || "").indexOf("eDP") !== 0 || !m.rates || m.rates.length < 2) return
-        var target = root.onBattery ? m.rates[0] : m.rates[m.rates.length - 1]
+        var target = UPower.onBattery ? m.rates[0] : m.rates[m.rates.length - 1]
         if (m.rate !== target) root.setRefreshRate(target)
     }
 
@@ -1308,6 +1300,10 @@ Panel {
         if (root.ecoPending && !root.gpuMux) { root.setEcoPending(false); root.setGpuMode("eco") }
     } } }
     Process { id: monitorProc; command: ["hyprctl", "-j", "monitors"]; stdout: StdioCollector { waitForEnd: true; onStreamFinished: { var m = Model.parseMonitors(text); if (m) root.monitor = m; root.applyAutoRefreshRate() } } }
+    Connections {
+        target: UPower
+        function onOnBatteryChanged() { root.triggerAutoRefreshRate() }
+    }
     Process { id: checkHyprmoncfg; command: ["which", "hyprmoncfg"]; onExited: function(ec) { root.hyprmoncfgAvailable = ec === 0; if (root.hyprmoncfgAvailable && !hyprmoncfgProc.running) hyprmoncfgProc.running = true } }
     // Re-read on every refresh: the active profile changes when monitors are
     // plugged or unplugged, and saving into a stale profile name would either
