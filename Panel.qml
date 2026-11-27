@@ -342,6 +342,8 @@ Panel {
     readonly property bool hasGpuMode: armourySupported.gpuMux || armourySupported.dgpuDisable
 
     readonly property bool showBatteryLimit: setting("showBatteryLimit", true) === true
+    readonly property bool autoRefreshRate: setting("autoRefreshRate", true) === true
+    property bool autoRefreshPending: true
     readonly property int refreshInterval: Math.max(5, Math.min(60, Number(setting("refreshIntervalSec", 10)) || 10)) * 1000
 
     function refresh() {
@@ -477,6 +479,28 @@ Panel {
         if (!monitor || displayProc.running || hyprmoncfgSaveProc.running) return
         displayProc.command = Model.monitorCommand(monitor, hz)
         displayProc.running = true
+    }
+
+    function toggleAutoRefreshRate() {
+        var next = !root.autoRefreshRate
+        root.settings = Object.assign({}, root.settings, { autoRefreshRate: next })
+        if (root.bar && root.bar.shell) root.bar.shell.updateEntryInline(root.moduleName, root.settings)
+        if (next) root.triggerAutoRefreshRate()
+    }
+
+    function triggerAutoRefreshRate() {
+        if (!root.autoRefreshRate) return
+        root.autoRefreshPending = true
+        if (!monitorProc.running) monitorProc.running = true
+    }
+
+    function applyAutoRefreshRate() {
+        if (!root.autoRefreshRate || !root.autoRefreshPending) return
+        root.autoRefreshPending = false
+        var m = root.monitor
+        if (!m || String(m.name || "").indexOf("eDP") !== 0 || !m.rates || m.rates.length < 2) return
+        var target = UPower.onBattery ? m.rates[0] : m.rates[m.rates.length - 1]
+        if (m.rate !== target) root.setRefreshRate(target)
     }
 
     visible: asusctlAvailable
@@ -667,6 +691,18 @@ Panel {
                             Repeater { model: root.monitor ? root.monitor.rates : []
                                 Button { required property var modelData; width: hzRow.cw; text: modelData + " Hz"; tooltipText: "Run " + (root.monitor ? root.monitor.name : "the panel") + " at " + modelData + " Hz.\n" + (modelData >= 90 ? "Smoother motion, noticeably more battery drain." : "Lower power draw, longer battery life.") + (root.hyprmoncfgManaged ? "\n\nSaved into the hyprmoncfg profile \"" + root.hyprmoncfgProfile + "\", so it sticks." : "\n\nApplied until the Hyprland config is reloaded."); fontSize: Style.font.bodySmall; foreground: root.bar.foreground; fontFamily: root.bar.fontFamily; horizontalPadding: Style.spacing.controlPaddingX; verticalPadding: Style.spacing.controlPaddingY; bordered: true; active: root.monitor && root.monitor.rate === modelData; onClicked: root.setRefreshRate(modelData) }
                             }
+                        }
+                        Toggle {
+                            id: autoHzToggle
+                            visible: root.monitor !== null && String(root.monitor.name || "").indexOf("eDP") === 0 && root.monitor.rates.length > 1
+                            width: parent.width
+                            label: "Auto Refresh (Battery / AC)"
+                            description: root.monitor && root.monitor.rates.length > 1
+                                ? root.monitor.rates[0] + " Hz on battery, " + root.monitor.rates[root.monitor.rates.length - 1] + " Hz on AC"
+                                : ""
+                            checked: root.autoRefreshRate
+                            foreground: root.bar.foreground; accent: Color.accent; fontFamily: root.bar.fontFamily
+                            onClicked: root.toggleAutoRefreshRate()
                         }
                         Toggle {
                             id: odToggle
@@ -1263,7 +1299,11 @@ Panel {
         // Rebooted out of Ultimate: finish the pending Eco switch.
         if (root.ecoPending && !root.gpuMux) { root.setEcoPending(false); root.setGpuMode("eco") }
     } } }
-    Process { id: monitorProc; command: ["hyprctl", "-j", "monitors"]; stdout: StdioCollector { waitForEnd: true; onStreamFinished: { var m = Model.parseMonitors(text); if (m) root.monitor = m } } }
+    Process { id: monitorProc; command: ["hyprctl", "-j", "monitors"]; stdout: StdioCollector { waitForEnd: true; onStreamFinished: { var m = Model.parseMonitors(text); if (m) root.monitor = m; root.applyAutoRefreshRate() } } }
+    Connections {
+        target: UPower
+        function onOnBatteryChanged() { root.triggerAutoRefreshRate() }
+    }
     Process { id: checkHyprmoncfg; command: ["which", "hyprmoncfg"]; onExited: function(ec) { root.hyprmoncfgAvailable = ec === 0; if (root.hyprmoncfgAvailable && !hyprmoncfgProc.running) hyprmoncfgProc.running = true } }
     // Re-read on every refresh: the active profile changes when monitors are
     // plugged or unplugged, and saving into a stale profile name would either

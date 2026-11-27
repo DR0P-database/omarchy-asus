@@ -22,6 +22,7 @@
     "defaultSection": "right",
     "defaults": {
       "showBatteryLimit": true,
+      "autoRefreshRate": true,
       "refreshIntervalSec": 10
     },
     "schema": [
@@ -29,6 +30,12 @@
         "key": "showBatteryLimit",
         "type": "boolean",
         "label": "Show battery charge limit",
+        "defaultValue": true
+      },
+      {
+        "key": "autoRefreshRate",
+        "type": "boolean",
+        "label": "Auto refresh rate (60 Hz battery / 120 Hz AC)",
         "defaultValue": true
       },
       {
